@@ -549,7 +549,6 @@
         }
         @group(0) @binding(3) var<uniform> D: Draw;
         ${DISPLAY_WGSL}
-        fn srgb(c: vec3f) -> vec3f { return srgbEncode(c); }
         ${field('FA')}
         ${field('FB')}
         // (B − A) / A in displayed units, A floored at 0.01, log scale from 1e-5 (white) to 1, bands of 0.1 decade
@@ -569,7 +568,8 @@
           let m = M[c.x * N + (N - 1 - c.y)]; let panel = i32(D.P.w);
           if (m.y <= 0.0) {
             if (panel == 2) { return vec4f(1.0); }
-            return vec4f(select(vec3f(0.11, 0.115, 0.13), srgb(vec3f(min(1.0, m.x * 1.25))), m.x > 0.0), 1.0);
+            // a light its own radiance S through the display, as free space shows fluence / 2π; a solid with S = 0 the slate
+            return vec4f(select(vec3f(0.11, 0.115, 0.13), displayed(vec3f(m.x * 6.2831853 * D.P.y), D.P.z), m.x > 0.0), 1.0);
           }
           let fa = max(FAAt(i32(D.Q.z), c.x, c.y), 0.0);
           if (panel == 2) { return vec4f(differenceColour(fa, max(FBAt(i32(D.Q.w), c.x, c.y), 0.0), D.P.y), 1.0); }

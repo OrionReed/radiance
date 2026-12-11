@@ -1,5 +1,6 @@
-// The display every scheme page shares. A pixel shows its mean radiance L = fluence / 2π (lights have emission 1)
-// times the exposure E · 2^stops, as
+// The display every scheme page shares. A pixel shows the radiance L it sends out times the exposure E · 2^stops: in
+// free space and in a medium its mean radiance fluence / 2π, at an opaque pixel the radiance leaving the surface (a
+// light's emission; `solidColour` in ./draw.ts). A closed furnace then reads as one level at every exposure. Shown as
 //   tone map  sRGB(1 − e^(−E L)), per channel
 //   banded    log10(E L) of the luminance in bands of 0.1 decade over [−2.2, 0], viridis
 // E is one constant for every scene, size and page; the slider moves it in stops.
@@ -50,7 +51,7 @@ export const BANDED_LEGEND = {
 export const MAP_CONTROL = {
   label: 'map',
   key: 'b',
-  title: 'tone map: sRGB(1 − e^(−E L)); banded: log10(E L), 10 bands per decade. L = fluence / 2π, E = 2^stops',
+  title: 'tone map: sRGB(1 − e^(−E L)); banded: log10(E L), 10 bands per decade. L = fluence / 2π, or a light\'s own radiance; E = 2^stops',
   options: [['tone', 'tone map'], ['banded', 'banded']] as [string, string][],
 };
 export const MAP_INDEX: Record<string, number> = { tone: 0, banded: 1 };

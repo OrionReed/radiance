@@ -334,7 +334,6 @@
         @group(0) @binding(4) var<storage, read> R: array<f32>;   // the reference's radiance at corner (x, y), [x * N + y], y up
         ${DISPLAY_WGSL}
         ${DRAW_WGSL}
-        fn srgb(c: vec3f) -> vec3f { return srgbEncode(c); }
         // probe (x, y) on the corner grid, x, y in 0 .. N, y up: rgb fluence
         fn probe(x: i32, y: i32) -> vec3f { let k = (x * (i32(D.P.x) + 1) + y) * 3; return vec3f(F[k], F[k + 1], F[k + 2]); }
         fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
@@ -366,10 +365,7 @@
             return vec4f(select(vec3f(1.0), select(vec3f(0.15, 0.3, 1.0), vec3f(1.0, 0.2, 0.15), e > 0.0), D.Q.w > 0.5), 1.0);
           }
           let tint = D.Q.w > 0.5;   // the scene: lights red, solids blue
-          if (opaque) {   // lights show their radiance, the rest dark slate
-            if (e > 0.0) { return vec4f(select(srgb(min(vec3f(1.0), erg * 1.25)), vec3f(1.0, 0.2, 0.15), tint), 1.0); }
-            return vec4f(select(vec3f(0.11, 0.115, 0.13), vec3f(0.15, 0.3, 1.0), tint), 1.0);
-          }
+          if (opaque) { return solidColour(erg, P.y, P.z, q.xy, tint, false); }   // a light its own radiance, the rest the slate
           // the scheme in colour; a reference in luminance
           let c = select(vec3f(fr), frgb, mode == 0) * P.y;
           var colour = displayed(c, P.z);

@@ -494,8 +494,7 @@
           let tint = draw.canvas.w > 0.5;
           let mode = i32(view.w);
           if (material.w > 0.5) {
-            if (any(material.rgb > vec3f(0.0))) { return vec4f(select(srgbEncode(min(vec3f(1.0), material.rgb * 0.8)), vec3f(1.0, 0.2, 0.15), tint), 1.0); }
-            return vec4f(select(select(vec3f(0.11, 0.115, 0.13), vec3f(1.0), mode >= 3), vec3f(0.15, 0.3, 1.0), tint), 1.0);
+            return solidColour(material.rgb, view.y, view.z, fragment.xy, tint, mode >= 3);
           }
           let scheme = fluence[i];
           let exact = reference[i] * 6.2831853;

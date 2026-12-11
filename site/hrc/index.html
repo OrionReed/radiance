@@ -280,12 +280,14 @@
         [10, -200, 20, 400, 0, { albedo: 0.3 }], [290, -200, 20, 400, 0, { albedo: 0.3 }],
         [120, -70, 20, 270, 0, { albedo: 0.3 }], [210, -180, 20, 200, 0, { albedo: 0.3 }], [20, -190, 20, 20, 9],
       ]);
+      // a closed ring of 32 lights, grey at radiance 0.7 (off-white: 1 sits on the banded map's clamp, so an over-read
+      // would not show); inside, every line ends on 0.7
       scene('bounces', 'Furnace test', (c) => {
-        const r = 120, t = 20;
+        const r = 120, t = 20, grey = { color: [0.7, 0.7, 0.7].map(toSRGB) };
         for (let i = 0; i < 32; i++) {
           const a0 = (i / 32) * Math.PI * 2, a1 = ((i + 1) / 32) * Math.PI * 2;
           const x0 = Math.cos(a0) * r, y0 = Math.sin(a0) * r, x1 = Math.cos(a1) * r, y1 = Math.sin(a1) * r;
-          c.add(Math.min(x0, x1) - t / 2, Math.min(y0, y1) - t / 2, Math.max(Math.abs(x1 - x0) + t, t), Math.max(Math.abs(y1 - y0) + t, t), 3);
+          c.add(Math.min(x0, x1) - t / 2, Math.min(y0, y1) - t / 2, Math.max(Math.abs(x1 - x0) + t, t), Math.max(Math.abs(y1 - y0) + t, t), undefined, grey);
         }
       });
 

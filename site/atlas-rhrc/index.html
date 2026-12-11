@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Atlas</title>
+    <meta name="order" content="5.5" />
+    <meta name="description" content="Reciprocal HRC with portals, mirrors, glass, beam splitters and holograms" />
+    <link rel="stylesheet" href="../_shared/page.css" />
+    <style>
+      #right { border-left: 1px solid var(--line); overflow: hidden; }
+      #fps { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-right: auto; }
+      #view, #overlay { position: absolute; }
+      .gpu-profiler { position: absolute; left: 12px; top: 12px; z-index: 20; }
+      #overlay { touch-action: none; cursor: crosshair; }
+      #overlay.grab { cursor: grab; }
+      #overlay.grabbing { cursor: grabbing; }
+      #overlay.pointer { cursor: pointer; }
+      #error { position: absolute; inset: 0; display: none; place-items: center; color: var(--dim); padding: 24px; text-align: center; }
+      #error.open { display: grid; }
+      #inspect { margin-top: 10px; }
+      #inspect:empty { display: none; }
+      #inspect .row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+      #inspect .row button { font: inherit; font-size: 11px; color: var(--dim); background: var(--ctl); border: 0; border-radius: 4px; padding: 4px 7px; cursor: pointer; }
+      #inspect .row button:hover { color: var(--text); background: var(--ctl-hover); }
+      #inspect .row button.on { background: var(--on); color: var(--on-text); }
+      .hologram-row { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+      .hologram-row button { font: inherit; font-size: 11px; color: var(--dim); background: var(--ctl); border: 0; border-radius: 4px; padding: 4px 7px; cursor: pointer; }
+      .hologram-row button:hover { color: var(--text); background: var(--ctl-hover); }
+      .hologram-row input[type=color] { width: 28px; height: 22px; padding: 0; border: 0; background: none; }
+      #inspect .what { font-size: 12px; color: var(--text); }
+      #inspect .what small { color: var(--dim); }
+      @media (max-width: 760px) {
+        html, body { height: auto; overflow: auto; }
+        body { grid-template-columns: minmax(0, 1fr); }
+        #canvas-area { order: -1; height: min(100vw, 72vh); }
+        aside, #right { overflow: visible; }
+      }
+    </style>
+  </head>
+  <body>
+    <aside id="left">
+      <section>
+        <h2>scene <small id="scene-id"></small></h2>
+        <div id="scene-list"></div>
+      </section>
+      <section>
+        <h2>tool</h2>
+        <div id="tool-fields"></div>
+        <div id="shape-fields"></div>
+        <div id="inspect"></div>
+        <div id="pen-fields"></div>
+      </section>
+    </aside>
+
+    <div id="canvas-area">
+      <canvas id="view"></canvas>
+      <canvas id="overlay"></canvas>
+      <div id="help"></div>
+      <div id="error"></div>
+    </div>
+
+    <aside id="right">
+      <section>
+        <h2>solver</h2>
+        <div id="solver"></div>
+      </section>
+      <section>
+        <h2>output</h2>
+        <div id="output"></div>
+        <div id="legend"></div>
+      </section>
+      <section id="hologram">
+        <h2>hologram</h2>
+        <div id="hologram-fields"></div>
+      </section>
+      <section id="tools">
+        <span id="fps" title="wall time per frame, from rasterising to GPU done, averaged; click for the GPU profile"></span>
+        <button id="shot-btn" title="screenshot (s)">shot</button>
+        <button id="help-btn" title="keyboard shortcuts (?)">?</button>
+      </section>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

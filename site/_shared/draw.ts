@@ -1,5 +1,5 @@
 // WGSL every scheme page's draw pass shares, next to DISPLAY_WGSL (./display.ts): the full-screen triangle, the display
-// dither and the error view's colours. Each page writes its own fragment shader.
+// dither, an opaque pixel's colour and the error view's colours. Each page writes its own fragment shader.
 export const DRAW_WGSL = /* wgsl */ `
 @vertex fn vertexMain(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0)); return vec4f(p[i], 0.0, 1.0);
@@ -9,6 +9,17 @@ fn hash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43
 fn dither(colour: vec3f, at: vec2f) -> vec4f {
   let noise = (hash(at) + hash(at + vec2f(17.3, 5.1)) - 1.0) / 255.0;
   return vec4f(colour + noise, 1.0);
+}
+// An opaque pixel. A light shows its own radiance e through the display, as free space shows fluence / 2π, so a light
+// and the field it fills match at every exposure and in both maps (k = E / 2π, as pages pass it). A solid that emits
+// nothing has L = 0 and shows the slate, a label. Scene overlay: lights red, solids blue. Error views: lights their
+// colour, solids white.
+fn solidColour(e: vec3f, k: f32, map: f32, at: vec2f, overlay: bool, errorView: bool) -> vec4f {
+  let lit = any(e > vec3f(0.0));
+  if (overlay) { return vec4f(select(vec3f(0.15, 0.3, 1.0), vec3f(1.0, 0.2, 0.15), lit), 1.0); }
+  if (errorView) { return vec4f(select(vec3f(1.0), srgbEncode(min(vec3f(1.0), e * 0.8)), lit), 1.0); }
+  if (lit) { return dither(displayed(e * 6.2831853 * k, map), at); }
+  return vec4f(0.11, 0.115, 0.13, 1.0);
 }
 // (scheme − reference) / reference in L · exposure, the reference floored at 0.01, in log bands of 0.1 decade: white at
 // 1e-5 or less, darkest at 1; red where the scheme is brighter, blue where darker (ColorBrewer RdBu); magenta at the clip

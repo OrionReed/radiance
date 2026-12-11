@@ -151,6 +151,24 @@ scene('tests', 'Stress test', [
   [-120, 250, 60, 60], [-60, 270, 8, 20, BLUE],
   [0, -480, 200, 2, PURPLE],
 ], 512);
+// furnaces: a frame of lights at 0.7 on all four sides, and everything inside glowing 0.7 too, so every line ends on 0.7
+// and the field is 0.7 everywhere whatever blocks it. A scheme with the right weights shows one flat level (lights
+// included) at every exposure. 0.7, not 1, so an over-read shows: 1 sits on the banded map's clamp. What they test is the
+// weights (normalisation, merges, an emitter's own pixel, thin features, corners), not visibility.
+const FURNACE = 0.7, frame = [px(0, 128, 0, 2, FURNACE), px(0, 128, 126, 128, FURNACE), px(0, 2, 2, 126, FURNACE), px(126, 128, 2, 126, FURNACE)];
+// lights inside: a dot, a bar, a diagonal of corner-touching pixels, a block, a one-pixel wall with a one-pixel hole, and a
+// light touching the frame
+scene('tests', 'White furnace', [
+  ...frame, px(60, 61, 56, 57, FURNACE), px(20, 44, 40, 41, FURNACE),
+  ...Array.from({ length: 24 }, (_, i) => px(70 + i, 71 + i, 20 + i, 21 + i, FURNACE)), px(30, 50, 80, 100, FURNACE),
+  px(96, 97, 60, 75, FURNACE), px(96, 97, 76, 110, FURNACE), px(2, 8, 60, 64, FURNACE),
+], 128);
+// glowing media of radiance 0.7 at three densities, touching each other and the frame, a clear strip, and a one-pixel
+// dense bar: the emitted part (1 − T) and the transmitted part T must add to 1, also at interfaces
+scene('tests', 'Fog furnace', [
+  ...frame, px(2, 40, 2, 126, FURNACE, across(0.95)), px(40, 70, 2, 126, FURNACE, across(0.55)),
+  px(70, 100, 2, 126, FURNACE, across(0.1)), px(110, 111, 2, 126, FURNACE, across(0.1)),
+], 128);
 
 // media worlds: the Reciprocal HRC volumetrics study's scenes. Absorption σ per pixel of path length at 128², as opacity per
 // reference cell; drawn pixel by pixel, rows from the top

@@ -7,8 +7,10 @@ type Make = (parent: HTMLElement, spec: Spec) => void;
 /** reference views: 0 the scheme, 1 path trace, 2 exact, 3 error against the path trace, 4 against exact */
 export interface OutputOptions {
   controls: { segmented: Make; slider: Make; pill: Make };
-  /** the display settings: map ('tone' or 'banded'), scene overlay, exposure in stops */
-  display: { map: string; scene: boolean; stops: number };
+  /** the display settings: map ('tone' or 'banded'), the pill's flag (scene overlay by default), exposure in stops */
+  display: { map: string; stops: number; [flag: string]: unknown };
+  /** the pill beside the map, when a page shows a flag other than the scene overlay (default: scene, key v, off) */
+  pill?: { name: string; label: string; url: [string, boolean] };
   /** after a display setting changes (a redraw, no solve) */
   redraw: () => void;
   /** the reference view; set gets the view clicked, or 0 when the selected one is clicked again */
@@ -19,6 +21,9 @@ export interface OutputOptions {
   errorScheme?: () => string;
   /** whether the error is of luminance (the scheme's output is rgb) */
   luminance?: boolean;
+  /** the reference views offered, when a page's reference is not the shared one (e.g. a path trace only: 1 and 3);
+   *  the error views are 3 and above */
+  views?: [number, string, string?][];
 }
 /** the exact reference's directions per pixel, per pixel of N */
 export const EXACT_DENSITY = 32;
@@ -38,7 +43,7 @@ const ticksRow = (ticks: [string, number][]) => {
 
 export function outputPanel(parent: HTMLElement, o: OutputOptions) {
   const { segmented, slider, pill } = o.controls;
-  const bind = (name: 'map' | 'scene' | 'stops') => ({ get: () => o.display[name], set: (v: unknown) => ((o.display as Record<string, unknown>)[name] = v, o.redraw()) });
+  const bind = (name: string) => ({ get: () => o.display[name] as never, set: (v: unknown) => ((o.display as Record<string, unknown>)[name] = v, o.redraw()) });
   // errors of at least 10^errorClip show magenta; 0 is off
   let errorClip = 0;
 
@@ -46,7 +51,7 @@ export function outputPanel(parent: HTMLElement, o: OutputOptions) {
     label: 'reference',
     title: o.referenceTitle,
     cols: 2,
-    options: [[1, 'path trace'], [2, 'exact'], [3, 'Δ path trace', 'error against the path trace'], [4, 'Δ exact', 'error against the exact reference']],
+    options: o.views ?? [[1, 'path trace'], [2, 'exact'], [3, 'Δ path trace', 'error against the path trace'], [4, 'Δ exact', 'error against the exact reference']],
     get: o.reference.get,
     set: (v) => o.reference.set(o.reference.get() === v ? 0 : v),
     url: ['ref', 0],
@@ -58,7 +63,8 @@ export function outputPanel(parent: HTMLElement, o: OutputOptions) {
   const mapRow = el('div', { className: 'map-row' });
   parent.append(mapRow);
   segmented(mapRow, { ...MAP_CONTROL, ...bind('map'), url: ['map', 'tone'] });
-  pill(mapRow, { label: 'scene', key: 'v', title: o.sceneTitle, ...bind('scene'), url: ['showScene', false] });
+  const flag = o.pill ?? { name: 'scene', label: 'scene', url: ['showScene', false] };
+  pill(mapRow, { label: flag.label, key: 'v', title: o.sceneTitle, ...bind(flag.name), url: flag.url });
   slider(parent, { ...EXPOSURE_CONTROL, ...bind('stops'), format: (v) => (v > 0 ? `+${v}` : String(v)) });
 
   // the error legend: the draw shader's errorColour from −1 through 0 to +1. Dragging the bar sets errorClip, mirrored
@@ -112,11 +118,11 @@ export function outputPanel(parent: HTMLElement, o: OutputOptions) {
     /** the draw shader's error clip: errors of at least it show magenta */
     clip: () => (errorClip < 0 ? 10 ** errorClip : 1e9),
     /** the status line under the reference views */
-    status(reference: { pathTraceFrames: number; exactProgress?: { done: boolean; m: number; elapsedMs: number; fraction: number; etaMs: number } | null } | null) {
+    status(reference: { pathTraceFrames: number; /** samples per pixel per frame (16 by default) */ samplesPerFrame?: number; exactProgress?: { done: boolean; m: number; elapsedMs: number; fraction: number; etaMs: number } | null } | null) {
       const mode = o.reference.get();
       const st = mode === 2 || mode === 4 ? reference?.exactProgress : null;
       refStatus.textContent = !mode ? ''
-        : mode === 1 || mode === 3 ? `path trace · ${reference!.pathTraceFrames * 16} samples per pixel`
+        : mode === 1 || mode === 3 ? `path trace · ${reference!.pathTraceFrames * (reference!.samplesPerFrame ?? 16)} samples per pixel`
         : !st ? 'exact · starting…'
         : st.done ? `exact · ${st.m} directions per pixel · took ${fmtTime(st.elapsedMs)}`
         : `exact · ${(st.fraction * 100).toFixed(1)} % · ${fmtTime(st.etaMs)} left`;

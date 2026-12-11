@@ -407,7 +407,6 @@
         @group(0) @binding(4) var<storage, read> R: array<f32>;   // the reference's radiance per pixel
         ${DISPLAY_WGSL}
         ${DRAW_WGSL}
-        fn srgb(c: vec3f) -> vec3f { return srgbEncode(c); }
         @fragment fn fs(@builtin(position) q: vec4f) -> @location(0) vec4f {
           let P = D.P;
           let N = i32(P.x); let cell = vec2i(floor(q.xy / D.Q.xy * P.x));
@@ -422,12 +421,9 @@
           }
           var S = 0.0;   // the material's radiance, from E and A (see material() in the page)
           if (e > 0.0) { S = select(select(e, e / max(-log(a), 1e-6), a < 1.0), e, a <= 0.0); }
-          let opaque = a <= 0.0;   // solids: lights show their radiance, the rest dark slate
+          let opaque = a <= 0.0;   // solids: a light its own radiance S through the display, the rest the slate
           let tint = D.Q.w > 0.5;   // the scene: lights red, solids blue, volumes by opacity
-          if (opaque) {
-            if (e > 0.0) { return vec4f(select(srgb(vec3f(min(1.0, S * 1.25))), vec3f(1.0, 0.2, 0.15), tint), 1.0); }
-            return vec4f(select(vec3f(0.11, 0.115, 0.13), vec3f(0.15, 0.3, 1.0), tint), 1.0);
-          }
+          if (opaque) { return solidColour(vec3f(S), P.y, P.z, q.xy, tint, false); }
           var c = displayed(vec3f(f), P.z);
           if (tint) {
             if (e > 0.0) { c = mix(c, vec3f(1.0, 0.2, 0.15), 0.7); }

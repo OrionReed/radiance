@@ -345,7 +345,6 @@
         @group(0) @binding(3) var<storage, read> Ref: array<f32>;   // the reference's mean radiance over each pixel, [x * N + y]
         ${DISPLAY_WGSL}
         ${DRAW_WGSL}
-        fn srgb(c: vec3f) -> vec3f { return srgbEncode(c); }
         @fragment fn fs(@builtin(position) q: vec4f) -> @location(0) vec4f {
           let P = D.P;
           let N = i32(P.x); let NN = u32(N * N); let u = q.xy / D.Q.xy * P.x;   // cell units, y down
@@ -354,8 +353,9 @@
           let e = scene[i]; let a = scene[NN + i]; let isSpot = scene[4u * NN + i] >= 0.0;
           let tint = D.Q.w > 0.5;   // the scene: lights red, spots orange, solids blue
           let mode = i32(P.w);
-          if (e > 0.0) { return vec4f(select(srgb(vec3f(min(1.0, e * 0.8))), select(vec3f(1.0, 0.2, 0.15), vec3f(1.0, 0.6, 0.1), isSpot), tint), 1.0); }
-          if (a <= 0.0) { return vec4f(select(select(vec3f(0.11, 0.115, 0.13), vec3f(1.0), mode >= 3), vec3f(0.15, 0.3, 1.0), tint), 1.0); }
+          if (e > 0.0 && isSpot && tint) { return vec4f(1.0, 0.6, 0.1, 1.0); }
+          // every glowing pixel is solid here: a light (or a spot, its radiance in the beam) shows e through the display
+          if (e > 0.0 || a <= 0.0) { return solidColour(vec3f(e), P.y, P.z, q.xy, tint, mode >= 3); }
           let fs = F[i];
           let fr = Ref[i] * 6.2831853;
           if (mode >= 3) { return vec4f(errorColour(fs, fr, P.y, D.R.x), 1.0); }

@@ -436,9 +436,8 @@
           let material = scene[i];
           let tint = draw.canvas.w > 0.5;   // the scene: lights red, solids blue, media blue by density
           let mode = i32(view.w);
-          if (material.w <= 0.0) {   // opaque: lights show their colour, solids dark slate (a medium receives, and shows its fluence)
-            if (any(material.rgb > vec3f(0.0))) { return vec4f(select(srgbEncode(min(vec3f(1.0), material.rgb * 0.8)), vec3f(1.0, 0.2, 0.15), tint), 1.0); }
-            return vec4f(select(select(vec3f(0.11, 0.115, 0.13), vec3f(1.0), mode >= 3), vec3f(0.15, 0.3, 1.0), tint), 1.0);
+          if (material.w <= 0.0) {   // opaque: a light its own radiance, a solid the slate (a medium receives, and shows its fluence)
+            return solidColour(material.rgb, view.y, view.z, fragment.xy, tint, mode >= 3);
           }
           let scheme = fluence[i];
           let exact = reference[i] * 6.2831853;

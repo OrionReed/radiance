@@ -1,4 +1,4 @@
-// Dithered junctions (site/reciprocal-dither): which pairs of halves a ray is built from, plain against dithered, and
+// Dithered junctions: which pairs of halves a ray is built from, plain against dithered, and
 // the junction row read as a rounding.
 //
 // Plain: an even rise D is one straight pair (D/2, D/2); an odd one is (floor, ceil) and (ceil, floor) at ½. That puts

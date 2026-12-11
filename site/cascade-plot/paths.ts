@@ -4,7 +4,7 @@
 // cascade's rays, the parts give the receiver's whole value: once on the light's side (the up-pass records), once on
 // the receiver's side (the merge's far values), and once over the rays that hand the light across (the parent rays'
 // cone weights).
-import { splits } from '../wide-rays/wide';
+import { splits } from './splits';
 
 export interface Flows {
   N: number; pad: number; rows: number;

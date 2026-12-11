@@ -1,5 +1,5 @@
 // Plain Reciprocal HRC (every row offset, no Wu split), kept per level so that every ray of every cascade can be drawn as a
-// line. Port of wide-rays/wide.ts at spacing 1 (which equals folkjs plain_port/plain.py exactly).
+// line. Equals folkjs plain_port/plain.py exactly.
 //
 // One frustum carries light toward +x. Level L has rays of length L between probe planes x = bL and (b+1)L: a ray
 // goes from (bL, row + 1/2) to ((b+1)L, row + 1/2 + d), d = -L … L. Per ray: T (transmittance), R (radiance gathered along

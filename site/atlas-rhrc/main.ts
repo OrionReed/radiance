@@ -23,7 +23,7 @@ import type { Scene } from './types';
 
 const config = { N: 256 };
 let viewMode = 0;
-const solverOptions = { bounces: 16, closeBounces: false, adjointGather: false };
+const solverOptions = { bounces: 8, closeBounces: false, adjointGather: false };
 const BOUNCE_COUNTS = [0, 1, 2, 4, 8, 16, 32, 64];
 const display = { map: 'tone', stops: 0, gizmos: true };
 let raster: Scene | null = null;
@@ -260,10 +260,10 @@ segmented($('solver'), {
 });
 segmented($('solver'), {
   label: 'bounces',
-  url: ['bounces', 16],
+  url: ['bounces', 8],
   get: () => solverOptions.bounces,
   set: (value: number) => {
-    solverOptions.bounces = BOUNCE_COUNTS.includes(value) ? value : 16;
+    solverOptions.bounces = BOUNCE_COUNTS.includes(value) ? value : 8;
     rebuildAtlas();
   },
   options: BOUNCE_COUNTS.map((count): [number, string, string] => [
@@ -446,7 +446,7 @@ async function tick() {
   profiler.endFrame(encoder);
   device.queue.submit([encoder.finish()]);
   profiler.collect();
-  drawOverlay(overlayContext);
+  drawOverlay(overlayContext, display.gizmos);
   redraw = false;
   await device.queue.onSubmittedWorkDone();
   frameMs = frameMs * 0.8 + (performance.now() - start) * 0.2;

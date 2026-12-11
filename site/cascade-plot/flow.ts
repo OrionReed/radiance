@@ -9,7 +9,7 @@
 // behind, over a cone of directions (HRC's cones, Reciprocal HRC's merged values). Orange: a value read. Red: the value
 // written. Fine lines: construction (the parent a merged value belongs to). Arrowheads: the way light travels.
 //
-// Pairs (site/hrc/hrc.ts, site/reciprocal-napkin/napkin.ts, site/reciprocal-dither/dither.ts):
+// Pairs:
 //   HRC: rises -L .. L in steps of 2. D/2 is a child rise: one straight pair; otherwise the two chains bent by a row.
 //   Reciprocal: every rise. Even D one straight pair (D/2, D/2); odd D (floor, ceil) and (ceil, floor), ½ each.
 //   Dithered: as Reciprocal, but an even D with 2 <= |D| <= L - 2 is (D/2, D/2) at ¾ and the pairs bent by a row at ⅛.

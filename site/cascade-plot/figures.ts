@@ -1,6 +1,6 @@
 // The figures: each answers one question, owns its settings and draws onto a Diagram.
 import { Diagram, risesAt, spacingOf, type Pt, type Stroke, type Pen } from './plot';
-import { splits } from '../wide-rays/wide';
+import { splits } from './splits';
 import { pairFlows, exactAngle, type Flows } from './paths';
 import { defineFigure, clampInt, PROJ, projOptions, marksOption, dirsOption, sizeOption, type Figure, type Option, type Proj, type Marks, type Dirs, type Size } from './figure';
 import { extension, merge, forms } from './flow';

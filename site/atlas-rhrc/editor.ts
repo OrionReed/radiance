@@ -30,7 +30,6 @@ export const editor = {
   model: { shapes: [], strokes: [], faces: [] } as SceneModel,
   selected: null as { kind: 'face'; face: ModelFace } | { kind: 'shape'; shape: Shape } | null,
   pen: { tool: 'select', width: 1, brightness: 1, fog: 0.1, glass: 'ball', shape: 'lamp' },
-  gizmos: true,
   hover: null as Point | null,
 };
 let pairing: ModelFace | null = null,
@@ -198,10 +197,9 @@ function labels() {
 const spotCss = (colour: number[], alpha: number) =>
   `rgba(${colour.map((value) => Math.round((255 * value) / Math.max(1e-6, ...colour))).join(',')},${alpha})`;
 
-export function drawOverlay(context: CanvasRenderingContext2D) {
+export function drawOverlay(context: CanvasRenderingContext2D, gizmos: boolean) {
   const width = page.overlay.width,
     dpr = window.devicePixelRatio || 1,
-    gizmos = editor.gizmos,
     faceLabels = labels();
   const toPx = (point: Point): Point => [(point[0] / SPAN) * width, (1 - point[1] / SPAN) * width];
   context.clearRect(0, 0, width, width);

@@ -275,15 +275,23 @@ class SplitPass {
 // ── panel: GPU time per pass, frame by frame as stacked bars, with a legend beside each pass's band ──
 
 const STYLE = `
-.gpu-profiler { font: 12px/1.3 system-ui, -apple-system, sans-serif; color: #aaa; background: rgba(16, 17, 20, 0.94);
-  border: 1px solid #2c2e33; border-radius: 8px; padding: 8px 10px 10px; user-select: none; }
+.gpu-profiler { font: 12px/1.35 system-ui, -apple-system, sans-serif; color: var(--dim, rgba(255, 255, 255, 0.45));
+  background: var(--panel, #151515); border: 1px solid var(--line, rgba(255, 255, 255, 0.08)); border-radius: 6px;
+  padding: 8px 10px; user-select: none; }
 .gpu-profiler[hidden] { display: none; }
-.gpu-profiler header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
-.gpu-profiler header b { color: #fff; font-weight: 600; }
-.gpu-profiler .note { color: rgba(255, 255, 255, 0.55); margin: 2px 0 6px; }
-.gpu-profiler .num { font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
-.gpu-profiler .hot { color: #f5a623; }
-.gpu-profiler header label { margin-left: auto; cursor: pointer; display: flex; align-items: center; gap: 4px; }
+.gpu-profiler header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.gpu-profiler header b { color: var(--text, rgba(255, 255, 255, 0.82)); font-weight: 600; }
+.gpu-profiler .note { margin: 0 0 8px; }
+.gpu-profiler .num { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; color: var(--text, rgba(255, 255, 255, 0.82)); }
+.gpu-profiler .hot, .gpu-profiler .hot .num { color: #f5a623; }
+.gpu-profiler header button { margin-left: auto; display: flex; align-items: center; gap: 6px; font: inherit; color: inherit;
+  background: none; border: 0; padding: 0; cursor: pointer; }
+.gpu-profiler header button:hover { color: var(--text, rgba(255, 255, 255, 0.82)); }
+.gpu-profiler .sw { width: 22px; height: 12px; border-radius: 6px; background: rgba(255, 255, 255, 0.14); position: relative; transition: background 0.12s; }
+.gpu-profiler .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.7); transition: transform 0.12s; }
+.gpu-profiler button.on .sw { background: var(--accent, #7fc8a9); }
+.gpu-profiler button.on .sw::after { transform: translateX(10px); background: #fff; }
 .gpu-profiler canvas { display: block; }
 `;
 
@@ -291,8 +299,9 @@ const HUES = ['#4e9bd6', '#ef8b2c', '#5bb26a', '#e1575a', '#9a7fd1', '#e3c348', 
 const BAR = 3; // px per frame
 const ROW = 15; // legend row height
 const GRAPH = HISTORY * BAR;
-const GAP = 28; // graph to legend
-const LEGEND = 230;
+const GAP = 20; // graph to legend
+const TEXT = 'rgba(255, 255, 255, 0.82)';
+const DIM = 'rgba(255, 255, 255, 0.45)';
 const SCALE_FRAMES = 30; // the scale follows the latest frames: their 90th percentile (taller ones are cut off)
 // the CPU figure is marked when encode (mean of the last 10 frames) is above the budget, or above twice its usual
 // (median) plus a margin: performance.now() has 0.1 ms steps on pages that are not cross-origin isolated
@@ -330,7 +339,7 @@ class Panel {
   #cpu: HTMLElement;
   #info: HTMLElement;
   #page: HTMLElement;
-  #split: HTMLInputElement;
+  #split: HTMLButtonElement;
   #canvas: HTMLCanvasElement;
   #stages = new Map<string, string>();
   #timer = 0;
@@ -344,12 +353,11 @@ class Panel {
     this.#gpu = el('b');
     this.#cpu = el('span');
     this.#info = el('span');
-    this.#split = el('input', { type: 'checkbox' });
-    this.#split.addEventListener('change', () => ((profiler.perDispatch = this.#split.checked), profiler.reset()));
-    const toggle = el('label');
-    toggle.append(this.#split, 'per dispatch');
+    this.#split = el('button', { title: 'time each dispatch in a pass of its own' });
+    this.#split.append(el('span', { className: 'sw' }), 'per dispatch');
+    this.#split.addEventListener('click', () => ((profiler.perDispatch = !profiler.perDispatch), profiler.reset(), this.render()));
     const header = el('header');
-    header.append(this.#gpu, this.#cpu, this.#info, toggle);
+    header.append(this.#gpu, this.#cpu, this.#info, this.#split);
     this.#canvas = el('canvas');
     this.#page = el('div', { className: 'note' });
     this.root.append(header, this.#page, this.#canvas);
@@ -363,7 +371,7 @@ class Panel {
 
   render() {
     const p = this.#profiler, s = p.stats();
-    this.#split.checked = p.perDispatch;
+    this.#split.classList.toggle('on', p.perDispatch);
 
     // header: GPU, CPU encode (marked when well above its usual value or the budget), memory
     this.#gpu.innerHTML = `GPU <span class="num">${fmtMs(s.gpuMs)}</span> ms`;
@@ -391,7 +399,7 @@ class Panel {
     });
 
     const dpr = window.devicePixelRatio || 1;
-    const H = Math.max(140, series.length * ROW + 8), W = GRAPH + GAP + LEGEND, c = this.#canvas;
+    const H = Math.max(96, series.length * ROW + 8), W = GRAPH + GAP + legendWidth(this.#canvas.getContext('2d')!, series), c = this.#canvas;
     if (c.width !== W * dpr || c.height !== H * dpr) Object.assign(c, { width: W * dpr, height: H * dpr }), Object.assign(c.style, { width: W + 'px', height: H + 'px' });
     const ctx = c.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -419,7 +427,7 @@ function graph(ctx: CanvasRenderingContext2D, h: number, frames: Map<string, num
       if (a - b > 0) (ctx.fillStyle = s.colour), ctx.fillRect(x0 + i * BAR, b, BAR - 1, a - b);
     }
   });
-  ctx.fillStyle = '#666';
+  ctx.fillStyle = DIM;
   ctx.font = MONO;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
@@ -449,18 +457,26 @@ function graph(ctx: CanvasRenderingContext2D, h: number, frames: Map<string, num
     ctx.globalAlpha = 1;
     ctx.textBaseline = 'middle';
     ctx.font = MONO;
-    ctx.fillStyle = '#eee';
+    ctx.fillStyle = TEXT;
     ctx.fillText(fmtMs(s.ms), lx, r + ROW / 2);
     ctx.font = SANS;
     ctx.fillStyle = s.colour;
     ctx.fillText(s.label, lx + numW + 8, r + ROW / 2);
     if (s.extra) {
       const w = ctx.measureText(s.label).width;
-      ctx.fillStyle = '#777';
+      ctx.fillStyle = DIM;
       ctx.font = '10px system-ui, -apple-system, sans-serif';
       ctx.fillText(s.extra, lx + numW + 14 + w, r + ROW / 2);
     }
   });
+}
+
+function legendWidth(ctx: CanvasRenderingContext2D, series: Series[]) {
+  ctx.font = MONO;
+  const number = Math.max(0, ...series.map((s) => ctx.measureText(fmtMs(s.ms)).width));
+  ctx.font = SANS;
+  const label = Math.max(0, ...series.map((s) => ctx.measureText(s.label).width + (s.extra ? 6 + 6 * s.extra.length : 0)));
+  return Math.ceil(Math.max(120, number + 8 + label + 4) / 20) * 20;
 }
 
 // Tops of rows of height `size` as close as possible (least squares) to `wanted`, without overlap, within [lo, hi]:

@@ -1,17 +1,17 @@
-// The light entering a square domain from the world around it, every frame, as ReciprocalHRC's producer. The engine
-// fills block 0 of every length from the producer, so every outside cell starts on a back edge's line: one sweep thread
-// per start point there, Q per row, rows -back ... N + back - 1. A point's lines within ±45° of the travel come out as
-// pieces of angle, each lit by the first box the line meets beyond the domain's edge or, past every box, by the sky (the
-// sun is a disc of it). The engine's fill takes a row per workgroup and integrates each cell over the row's pieces.
+// The light entering a square domain from the world around it, every frame. Each frustum (a travel direction) has start
+// points on the domain's back edge, Q per row, rows -N ... 2N - 1: every line that crosses the domain crosses that edge
+// there. One sweep thread per start point: its lines within ±45° of the travel come out as pieces of angle, each lit by
+// the first box the line meets beyond the domain's edge or, past every box, by the sky (the sun is a disc of it). The
+// fill takes a row per workgroup and gives each length-N ray starting there the mean radiance over its lines, weighted
+// as the cascade weighs them: by the hat in slope around rise / N and the Crofton measure.
 
-import { outsideLayout, FILL_THREADS, type OutsideProducer } from '../reciprocal-hrc/reciprocal-hrc';
+import { CHORD, boundarySlot } from './rhrc';
 
 const HELD = 16; // pieces a sweep thread keeps in registers; a point with more walks again to write them
 const CACHE = 960; // pieces a fill workgroup keeps in workgroup memory (15 KiB); a row with more reads the pool
 
 export function pointLayout(N: number, Q: number) {
-  const back = Math.max(...outsideLayout(N).map((l) => l.pad0));
-  return { back, perFrustum: (N + 2 * back) * Q };
+  return { back: N, perFrustum: 3 * N * Q };
 }
 
 export const commonWgsl = (N: number, Q = 1) => /* wgsl */ `
@@ -91,21 +91,29 @@ fn sunSlopes(f: i32) -> vec2f {
   return select(vec2f(1.0, -1.0), vec2f(tan(lo), tan(hi)), hi > lo);
 }`;
 
-const producerWgsl = (N: number, Q: number) => {
+const FILL_THREADS = 256;
+
+const fillWgsl = (N: number, Q: number) => {
   const { back, perFrustum } = pointLayout(N, Q);
   return /* wgsl */ `
-@group(0) @binding(20) var<storage, read> pool: array<vec4u>;
-@group(0) @binding(21) var<storage, read> lists: array<vec2u>;   // per start point: first piece in the pool, pieces
-@group(0) @binding(22) var<storage, read> sky: Sky;
+${commonWgsl(N, Q)}
+@group(0) @binding(0) var<storage, read> pool: array<vec4u>;
+@group(0) @binding(1) var<storage, read> lists: array<vec2u>;   // per start point: first piece in the pool, pieces
+@group(0) @binding(2) var<storage, read> sky: Sky;
+@group(0) @binding(3) var<storage, read_write> boundary: array<vec2u>;
 ${skyWgsl}
+${boundarySlot(N)}
+const CHORD = vec2f(${CHORD[0]}, ${CHORD[1]});
 var<workgroup> cache: array<vec4u, ${CACHE}>;
 var<workgroup> rowLists: array<vec2u, ${Q}>;   // per point: first piece, in the cache or else the pool; pieces, flags
 const CACHED = 0x80000000u;
 const SORTED = 0x40000000u;   // the pieces are in order of angle and do not overlap
 const SUN_SEEN = 0x20000000u;  // a sun of no size: the point's line toward it meets nothing
 const COUNT = 0x1fffffffu;
-fn outsidePrepare(length: i32, row: i32, local: u32) {
-  let first = u32(params.frustum * ${perFrustum} + (row + ${back}) * ${Q});
+var<private> f: i32;
+
+fn prepare(row: i32, local: u32) {
+  let first = u32(f * ${perFrustum} + (row + ${back}) * Q);
   var own: array<vec2u, ${Q}>;
   var total = 0u;
   for (var k = 0u; k < ${Q}u; k++) { own[k] = lists[first + k]; total += own[k].y & COUNT; }
@@ -122,57 +130,77 @@ fn pieceAt(list: vec2u, m: u32) -> vec4u {
   if ((list.y & CACHED) != 0u) { return cache[list.x + m]; }
   return pool[list.x + m];
 }
-// The sun is irradiance over a disc. A cell takes it over its lines: over the start offsets a of a point's share of the
-// start span, the lines' slopes [(rise - a) / L, (rise + 1 - a) / L] within the part of the disc the point sees, its
-// slopes [σ0, σ1] (each slope weighted as the disc's angle per slope there). The overlap is a trapezoid in the lines'
-// lowest slope, so its integral over a is four squared ramps. With no size, the share of those offsets whose lines
-// hold the sun's slope (over a whole start span, the two-rise split).
-fn rampSquared(x: f32) -> f32 { let r = max(0.0, x); return r * r; }
-fn sunInCell(L: f32, rise: f32, a0: f32, a1: f32, s0: f32, s1: f32) -> f32 {
-  let w = 1.0 / L;
-  let lowest = (rise - vec2f(a0, a1)) / L;   // the lines' lowest slope at a0 and a1
-  let ramps = 0.5 * (vec2f(rampSquared(lowest.x + w - s0), rampSquared(lowest.y + w - s0)) - vec2f(rampSquared(lowest.x - s0), rampSquared(lowest.y - s0))
-    - vec2f(rampSquared(lowest.x + w - s1), rampSquared(lowest.y + w - s1)) + vec2f(rampSquared(lowest.x - s1), rampSquared(lowest.y - s1)));
-  return L * (ramps.x - ramps.y);
+fn skyAt(angle: f32) -> vec3f {   // the smooth sky's radiance from frustum angle 'angle'
+  let d = skyBack(f) + skyTurn(f) * angle - sky.angles.x;
+  return sky.ambient.rgb + sky.gradient.rgb * cos(d) + sky.bands.rgb * cos(2.0 * d);
 }
-fn sunDirectionInCell(L: f32, rise: f32, a0: f32, a1: f32, at: f32) -> f32 {
-  let t = tan(at);
-  return max(0.0, min(a1, rise + 1.0 - L * t) - max(a0, rise - L * t));
+fn lineWeight(rise: i32, slope: f32) -> f32 {   // per unit slope
+  return max(0.0, 1.0 - abs(f32(N) * slope - f32(rise))) / ((1.0 + slope * slope) * (CHORD.x + (CHORD.y - CHORD.x) * abs(slope)));
 }
-fn outsideValue(length: i32, block: i32, rise: i32, startRow: i32) -> vec3f {
+// over the lines of rise 'rise' with angles [a0, a1]: (the smooth sky's weighted radiance, the weight), by two Gauss
+// points on each side of the hat
+fn weigh(rise: i32, a0: f32, a1: f32, withSky: bool) -> vec4f {
+  let s0 = tan(a0); let s1 = tan(a1); let peak = f32(rise) / f32(N);
+  var sum = vec4f(0.0);
+  for (var side = 0; side < 2; side++) {
+    let lo = max(s0, peak - select(1.0 / f32(N), 0.0, side == 1)); let hi = min(s1, peak + select(0.0, 1.0 / f32(N), side == 1));
+    if (hi <= lo) { continue; }
+    let middle = 0.5 * (lo + hi); let d = 0.28867513 * (hi - lo);
+    for (var node = -1; node <= 1; node += 2) {
+      let s = middle + f32(node) * d;
+      let w = 0.5 * (hi - lo) * lineWeight(rise, s);
+      sum.w += w;
+      if (withSky) { sum = vec4f(sum.xyz + w * skyAt(atan(s)), sum.w); }
+    }
+  }
+  return sum;
+}
+fn entering(rise: i32) -> vec3f {
+  let lo = atan(max(-1.0, f32(rise - 1) / f32(N))); let hi = atan(min(1.0, f32(rise + 1) / f32(N)));
+  let sunAngle = sunAt(f); let disc = vec2f(sunAngle - sky.sun.w, sunAngle + sky.sun.w);
   var sum = vec3f(0.0);
-  let L = f32(length); let r = f32(rise);
-  let sunAngle = sunAt(params.frustum); let disc = vec2f(sunAngle - sky.sun.w, sunAngle + sky.sun.w);
   for (var k = 0u; k < ${Q}u; k++) {
-    let a = (f32(k) + 0.5) / ${Q}.0; let share = vec2f(f32(k), f32(k + 1u)) / ${Q}.0;
-    let lo = atan(max(-1.0, (f32(rise) - a) / f32(length))); let hi = atan(min(1.0, (f32(rise) + 1.0 - a) / f32(length)));
-    let reach = atan(clamp(vec2f(r - share.y, r + 1.0 - share.x) / L, vec2f(-1.0), vec2f(1.0)));   // the lines' angles over the share
     let list = rowLists[k]; let n = list.y & COUNT; let sorted = (list.y & SORTED) != 0u;
-    if ((list.y & SUN_SEEN) != 0u && abs(sunAngle) < 0.78539816) { sum += sky.sun.rgb * ${Q}.0 * sunDirectionInCell(L, r, share.x, share.y, sunAngle); }
+    if ((list.y & SUN_SEEN) != 0u && abs(sunAngle) <= 0.78539816) {
+      let t = tan(sunAngle);
+      sum += sky.sun.rgb * max(0.0, 1.0 - abs(f32(N) * t - f32(rise))) / (CHORD.x + (CHORD.y - CHORD.x) * abs(t));
+    }
     var m = 0u;
-    if (sorted) {   // the first piece that ends after the lines' lowest angle
+    if (sorted) {   // the first piece that ends after lo
       var end = n;
-      while (m < end) { let mid = (m + end) / 2u; if (bitcast<f32>(pieceAt(list, mid).y) <= reach.x) { m = mid + 1u; } else { end = mid; } }
+      while (m < end) { let mid = (m + end) / 2u; if (bitcast<f32>(pieceAt(list, mid).y) <= lo) { m = mid + 1u; } else { end = mid; } }
     }
     for (; m < n; m++) {
       let p = pieceAt(list, m);
-      if (sorted && bitcast<f32>(p.x) >= reach.y) { break; }
       let start = bitcast<f32>(p.x); let end = bitcast<f32>(p.y);
-      let blue = unpack2x16float(p.w); let what = u32(blue.y);
-      if ((what & 2u) != 0u) {
-        let s0 = max(start, disc.x); let s1 = min(end, disc.y);
-        if (s1 > s0) {
-          let slopes = vec2f(tan(s0), tan(s1));
-          sum += sky.sun.rgb / (2.0 * sky.sun.w) * (s1 - s0) / (slopes.y - slopes.x) * ${Q}.0 * sunInCell(L, r, share.x, share.y, slopes.x, slopes.y);
-        }
-      }
+      if (sorted && start >= hi) { break; }
       let a0 = max(lo, start); let a1 = min(hi, end);
       if (a1 <= a0) { continue; }
-      if (blue.y > 0.5 && (a0 > start || a1 < end)) { sum += skyOver(params.frustum, a0, a1, what & 1u); }
-      else { sum += (a1 - a0) * vec3f(unpack2x16float(p.z), blue.x); }
+      let blue = unpack2x16float(p.w); let what = u32(blue.y);
+      if ((what & 1u) != 0u) { sum += weigh(rise, a0, a1, true).xyz; }
+      else if (what == 0u) { sum += weigh(rise, a0, a1, false).w * vec3f(unpack2x16float(p.z), blue.x); }
+      if ((what & 2u) != 0u) {
+        let s0 = max(a0, disc.x); let s1 = min(a1, disc.y);
+        if (s1 > s0) { sum += sky.sun.rgb / (2.0 * sky.sun.w) * weigh(rise, s0, s1, false).w; }
+      }
     }
   }
-  return sum / ${Q}.0;
+  return sum / (${Q}.0 * weigh(rise, lo, hi, false).w);
+}
+
+@compute @workgroup_size(${FILL_THREADS})
+fn fill(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32) {
+  f = i32(group.x) / ${3 * N};
+  let row = i32(group.x) % ${3 * N} - ${back};
+  prepare(row, local);
+  workgroupBarrier();
+  for (var rise = i32(local) - N; rise <= N; rise += ${FILL_THREADS}) {
+    let i = boundarySlot(f, rise, row);
+    if (i < 0) { continue; }
+    let crosses = row + max(rise, 0) >= 0 && row + min(rise, 0) < N;
+    let v = select(vec3f(0.0), entering(rise), crosses);
+    boundary[i] = vec2u(pack2x16float(v.rg), pack2x16float(vec2f(v.b, 0.0)));
+  }
 }`;
 };
 
@@ -481,24 +509,25 @@ fn sweep(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) grou
 }`;
 };
 
-/** The sweep's buffers and pipeline for an N² domain, q start points per row and room for `boxes` boxes. Without a
- * budget the pool holds `pieces` (0: 4 per point) and the page grows it when a frame needs more; with one, it holds
- * `budget.pieces` per point. */
+/** The sweep's and the fill's buffers and pipelines for an N² domain, q start points per row and room for `boxes` boxes;
+ * the fill writes `boundary` (ReciprocalHRC's). Without a budget the pool holds `pieces` (0: 4 per point) and the page
+ * grows it when a frame needs more; with one, it holds `budget.pieces` per point. */
 export class OutsideSweep {
   readonly points: number;
   readonly pieces: number;
   readonly shapes: GPUBuffer;
   readonly world: GPUBuffer;
   readonly sky: GPUBuffer;
-  readonly producer: OutsideProducer;
   readonly #device: GPUDevice;
   readonly #pipeline: GPUComputePipeline;
   readonly #group: GPUBindGroup;
+  readonly #fill: GPUComputePipeline;
+  readonly #fillGroup: GPUBindGroup;
   readonly #counters: GPUBuffer;
   readonly #readback: GPUBuffer;
   readonly #buffers: GPUBuffer[];
 
-  constructor(device: GPUDevice, readonly N: number, readonly q: number, readonly budget: Budget | null, readonly boxes = 256, pieces = 0) {
+  constructor(device: GPUDevice, readonly N: number, readonly q: number, readonly budget: Budget | null, boundary: GPUBuffer, readonly boxes = 256, pieces = 0) {
     this.#device = device;
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     this.points = 4 * pointLayout(N, q).perFrustum;
@@ -512,7 +541,8 @@ export class OutsideSweep {
     this.world = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.#pipeline = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: sweepWgsl(N, q, budget) }), entryPoint: 'sweep' } });
     this.#group = device.createBindGroup({ layout: this.#pipeline.getBindGroupLayout(0), entries: [this.shapes, this.world, pool, lists, this.#counters, this.sky].map((buffer, binding) => ({ binding, resource: { buffer } })) });
-    this.producer = { wgsl: producerWgsl(N, q), buffers: [pool, lists, this.sky] };
+    this.#fill = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: fillWgsl(N, q) }), entryPoint: 'fill' } });
+    this.#fillGroup = device.createBindGroup({ layout: this.#fill.getBindGroupLayout(0), entries: [pool, lists, this.sky, boundary].map((buffer, binding) => ({ binding, resource: { buffer } })) });
     this.#buffers = [this.shapes, this.sky, pool, lists, this.#counters, this.#readback, this.world];
   }
 
@@ -529,11 +559,19 @@ export class OutsideSweep {
     this.#device.queue.writeBuffer(this.sky, 0, skyData(sky));
   }
 
-  encode(pass: GPUComputePassEncoder) {
+  /** the sweep, and the fill unless `fill` is false */
+  encode(pass: GPUComputePassEncoder, fill = true) {
     pass.setPipeline(this.#pipeline);
     pass.setBindGroup(0, this.#group);
     const groups = Math.ceil(this.points / 64);
     pass.dispatchWorkgroups(Math.min(groups, 32768), Math.ceil(groups / 32768));
+    if (fill) this.encodeFill(pass);
+  }
+
+  encodeFill(pass: GPUComputePassEncoder) {
+    pass.setPipeline(this.#fill);
+    pass.setBindGroup(0, this.#fillGroup);
+    pass.dispatchWorkgroups(4 * 3 * this.N);
   }
 
   /** after the sweep, in its encoder */

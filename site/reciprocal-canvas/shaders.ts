@@ -4,9 +4,9 @@ import { DISPLAY_WGSL } from '../_shared/display';
 import { DRAW_WGSL } from '../_shared/draw';
 import { commonWgsl, skyWgsl } from './producer';
 
-// One thread per domain pixel, written to the engine's scene ([rise class][axis][column][row], both halves alike). A pixel
-// takes the boxes over its centre; with coverage (world.y = 1), each box by the share c of the pixel it covers, the
-// pixel letting 1 - c through and emitting c E as a thin sheet (each half lets √(1 - c) through).
+// One thread per domain pixel, written to the cascade's scene (world [x N + y]: source radiance rgb, opacity). A pixel
+// takes the boxes over its centre; with coverage (world.y = 1), each box by the share c of the pixel it covers: the
+// pixel lets 1 - c through and its source radiance is the mean of the lights over what they cover.
 export const rasterWgsl = (N: number) => /* wgsl */ `
 ${commonWgsl(N)}
 @group(0) @binding(0) var<storage, read> shapes: array<Shape>;
@@ -17,7 +17,7 @@ fn raster(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) gro
   let i = i32(id.x + id.y * groups.x * 64u);
   if (i >= N * N) { return; }
   let x = i / N; let y = i % N; let c = vec2f(f32(x) + 0.5, f32(y) + 0.5);
-  var pixel = vec4f(0.0, 0.0, 0.0, 1.0);
+  var pixel = vec4f(0.0);
   if (world.y == 1u) {
     var through = 1.0; var emitted = vec3f(0.0);
     for (var j = 0u; j < world.x; j++) {
@@ -28,21 +28,16 @@ fn raster(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) gro
       emitted += covered * shapes[j].light.rgb * shapes[j].light.w;
       through *= 1.0 - covered;
     }
-    if (through < 1.0) {
-      let half = sqrt(max(through, 0.0));
-      pixel = vec4f(emitted / (1.0 - through) * (1.0 - half), half);
-    }
+    if (through < 1.0) { pixel = vec4f(emitted / (1.0 - through), 1.0 - max(through, 0.0)); }
   }
+  var lit = false;
   for (var j = 0u; j < world.x && world.y == 0u; j++) {
     let b = shapes[j].box;
     if (c.x < b.x || c.x > b.z || c.y < b.y || c.y > b.w) { continue; }
-    if (shapes[j].light.w > 0.5) { pixel = vec4f(shapes[j].light.rgb, 0.0); }
-    else if (pixel.w > 0.0) { pixel = vec4f(0.0); }
+    if (shapes[j].light.w > 0.5) { pixel = vec4f(shapes[j].light.rgb, 1.0); lit = true; }
+    else if (!lit) { pixel = vec4f(0.0, 0.0, 0.0, 1.0); }
   }
-  for (var k = 0; k < 2; k++) {
-    scene[k * 2 * N * N + x * N + y] = pixel;
-    scene[k * 2 * N * N + N * N + y * N + x] = pixel;
-  }
+  scene[i] = pixel;
 }`;
 
 // A domain pixel's exact fluence, the mean over 4 × 4 points of the angle-integrated radiance of the lights and the sky
@@ -148,7 +143,7 @@ fn ${which}Smooth(at: vec2f) -> vec3f {
     let p = base + vec2i(k & 1, k >> 1);
     if (any(p < vec2i(0)) || any(p >= vec2i(n))) { continue; }
     let i = p.x * n + p.y;
-    if (${sc}[i].w <= 0.0) { continue; }
+    if (${sc}[i].w >= 1.0) { continue; }
     let w = select(1.0 - f.x, f.x, (k & 1) == 1) * select(1.0 - f.y, f.y, (k >> 1) == 1);
     sum += w * ${fl}[i].rgb; weight += w;
   }
@@ -162,18 +157,16 @@ fn ${which}Colour(fragment: vec2f) -> vec4f {
   if (any(pixel < vec2i(0)) || any(pixel >= vec2i(n))) { return vec4f(0.3, 0.0, 0.3, 1.0); }
   let i = pixel.x * n + pixel.y;
   let material = ${sc}[i];
-  if (material.w <= 0.0) {
+  if (material.w >= 1.0) {
     if (any(material.rgb > vec3f(0.0))) { return vec4f(srgbEncode(min(vec3f(1.0), material.rgb * 0.15)), 1.0); }
     return vec4f(0.11, 0.115, 0.13, 1.0);
   }
   var value = ${fl}[i].rgb;
   if (draw.display.x > 0.5) { value = ${which}Smooth(at); }
-  // a light covering part of a pixel: its colour over its share c, where each half emits E (1 - √(1 - c))
-  let covered = 1.0 - material.w * material.w;
+  // a light covering part of a pixel: its colour over its share
   let shown = displayed(value * draw.view.y / 6.2831853, 0.0);
-  if (covered > 0.0 && any(material.rgb > vec3f(0.0)) && draw.view.z < 0.5) {
-    let light = srgbEncode(min(vec3f(1.0), material.rgb / (1.0 - material.w) * 0.15));
-    return dither(mix(shown, light, covered), fragment);
+  if (material.w > 0.0 && any(material.rgb > vec3f(0.0)) && draw.view.z < 0.5) {
+    return dither(mix(shown, srgbEncode(min(vec3f(1.0), material.rgb * 0.15)), material.w), fragment);
   }${which === 'fine' ? `
   if (draw.view.z > 0.5) {
     let lum = vec3f(0.2126, 0.7152, 0.0722);

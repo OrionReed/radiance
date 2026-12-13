@@ -1,8 +1,8 @@
 // A window onto a larger world that moves. Reciprocal HRC solves a square domain of N cascade pixels around the view;
-// the producer (producer.ts) brings in, every frame, the light arriving along each line that enters the domain from
-// outside it: from the first box the line meets, or from the sky.
+// producer.ts brings in, every frame, the light arriving along each line that enters the domain from outside it: from
+// the first box the line meets, or from the sky.
 
-import { ReciprocalHRC } from '../reciprocal-hrc/reciprocal-hrc';
+import { ReciprocalHRC } from './rhrc';
 import { EXPOSURE } from '../_shared/display';
 import { $, el, createControls, fieldFor, writeControls, readControls, replaceURL } from '../_shared/ui';
 import { OutsideSweep, type Budget } from './producer';
@@ -36,7 +36,7 @@ type Zoom = (typeof ZOOMS)[number];
 
 const next = <T,>(list: readonly T[], value: T) => list[(list.indexOf(value) + 1) % list.length];
 
-const settings = { N: 512, q: 8, wuSplit: true, raster: 'size' as Raster, budget: 128, sky: 'none', sun: { ...SUN }, zoom: 'octaves' as Zoom, smooth: false, paused: false, stops: 0, errorView: false };
+const settings = { N: 512, q: 8, tent: false, raster: 'size' as Raster, budget: 128, sky: 'none', sun: { ...SUN }, zoom: 'octaves' as Zoom, smooth: false, paused: false, stops: 0, errorView: false };
 const camera = { x: 300, y: 0, zoom: 1 }; // device px per world unit
 let time = 0;
 
@@ -67,18 +67,18 @@ function bindGroup(p: GPUComputePipeline | GPURenderPipeline, buffers: GPUBuffer
 }
 
 function makeSolver(N: number): Solver {
-  const { q, wuSplit, budget } = settings;
+  const { q, tent, budget } = settings;
   const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
-  const sweep = new OutsideSweep(device, N, q, budgetFor(budget), capacity.boxes, capacity.pieces);
+  const engine = new ReciprocalHRC(device, N, { tent });
+  const sweep = new OutsideSweep(device, N, q, budgetFor(budget), engine.boundary, capacity.boxes, capacity.pieces);
   if (!budget) capacity.pieces = Math.max(capacity.pieces, sweep.pieces);
-  const engine = new ReciprocalHRC(device, N, { wuSplit, producer: sweep.producer });
   const referenceWorld = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const referenceShapes = device.createBuffer({ size: capacity.boxes * 32, usage });
   const exact = device.createBuffer({ size: N * N * 16, usage });
   const raster = compute(rasterWgsl(N), 'raster'), reference = compute(referenceWgsl(N), 'reference');
   return {
     N, q, budget, engine, sweep, raster, reference, referenceWorld, referenceShapes, exact,
-    rasterGroup: bindGroup(raster, [sweep.shapes, sweep.world, engine.sceneBuffer]),
+    rasterGroup: bindGroup(raster, [sweep.shapes, sweep.world, engine.scene]),
     referenceGroup: bindGroup(reference, [referenceShapes, referenceWorld, exact, sweep.sky]),
   };
 }
@@ -87,7 +87,7 @@ function solverNow(boxes = 0, slot: 0 | 1 = 0) {
   if (boxes > capacity.boxes) capacity.boxes = 2 ** Math.ceil(Math.log2(boxes));
   const s = solvers[slot], N = slot === 1 ? settings.N / 2 : settings.N;
   const sameSweep = s?.N === N && s.q === settings.q && s.budget === settings.budget;
-  if (!sameSweep || s.engine.wuSplit !== settings.wuSplit || s.sweep.boxes < capacity.boxes || (!s.budget && s.sweep.pieces < capacity.pieces)) {
+  if (!sameSweep || s.engine.tent !== settings.tent || s.sweep.boxes < capacity.boxes || (!s.budget && s.sweep.pieces < capacity.pieces)) {
     if (s) [s.engine, s.sweep, s.exact, s.referenceWorld, s.referenceShapes].forEach((x) => x.destroy());
     if (!sameSweep && slot === 0) capacity.pieces = 0;
     solvers[slot] = makeSolver(N);
@@ -124,9 +124,8 @@ function encodeSolve(encoder: GPUCommandEncoder, s: Solver, boxes: Box[], domain
   const groups = Math.ceil((s.N * s.N) / 64);
   pass.dispatchWorkgroups(Math.min(groups, 32768), Math.ceil(groups / 32768));
   s.sweep.encode(pass);
-  pass.end();
+  s.engine.encode(encoder, pass);
   s.sweep.encodeCounts(encoder);
-  s.engine.encodeAll(encoder);
 }
 
 /** a frame's solves: the shown one and, cross-fading, the coarser octave's on N / 2 pixels over the same domain */
@@ -183,7 +182,7 @@ function encodeDraw(encoder: GPUCommandEncoder, { s, domain, coarse }: Solves) {
   ]));
   const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
   pass.setPipeline(drawPipeline);
-  pass.setBindGroup(0, bindGroup(drawPipeline, [s.engine.outputBuffer, s.engine.sceneBuffer, s.exact, drawUniforms, c.engine.outputBuffer, c.engine.sceneBuffer]));
+  pass.setBindGroup(0, bindGroup(drawPipeline, [s.engine.fluence, s.engine.scene, s.exact, drawUniforms, c.engine.fluence, c.engine.scene]));
   pass.draw(3);
   pass.end();
 }
@@ -288,7 +287,7 @@ segmented($('domain'), {
 });
 const pair = el('div', { className: 'pair' });
 $('domain').append(pair);
-toggle(pair, { label: 'Wu split', key: 'w', title: 'the merge splits an odd parent\'s far light between its two bent orders by its slope across rows', ...field(settings, 'wuSplit'), url: ['wu', true] });
+toggle(pair, { label: 'tent', key: 't', title: 'at even slopes 2 ≤ |rise| ≤ length − 2 a ray averages three bent paths (⅛ ¾ ⅛), not the straight one alone', ...field(settings, 'tent'), url: ['tent', false] });
 toggle(pair, { label: 'smooth display', key: 'f', title: 'each screen pixel takes the bilinear mean of the free cascade pixels around it', ...field(settings, 'smooth'), url: ['smooth', false] });
 toggle(pair, { label: 'pause', key: 'space', title: 'stop the world\'s motion', ...field(settings, 'paused') });
 segmented($('outside'), {
@@ -332,7 +331,7 @@ function leaveErrorView() {
   syncControls();
 }
 
-const KEYS = [['drag', 'pan'], ['scroll', 'zoom'], ['space', 'pause'], ['r', 'boxes on pixels'], ['z', 'zoom'], ['f', 'smooth display'], ['k', 'sky'], ['b', 'budget'], ['w', 'Wu split'], ['e', 'error against exact'], ['s', 'screenshot'], ['?', 'this help']];
+const KEYS = [['drag', 'pan'], ['scroll', 'zoom'], ['space', 'pause'], ['r', 'boxes on pixels'], ['z', 'zoom'], ['f', 'smooth display'], ['k', 'sky'], ['b', 'budget'], ['t', 'tent'], ['e', 'error against exact'], ['s', 'screenshot'], ['?', 'this help']];
 KEYS.forEach(([k, d]) => $('help').append(el('div', { className: 'row' }, el('span', {}, el('kbd', { textContent: k })), el('span', { textContent: d }))));
 const toggleHelp = (force?: boolean) => ($('help').classList.toggle('open', force), $('help-btn').classList.toggle('on', $('help').classList.contains('open')));
 $('help-btn').addEventListener('click', () => toggleHelp());
@@ -344,7 +343,7 @@ document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const keys: Record<string, () => unknown> = {
     ' ': () => (settings.paused = !settings.paused),
-    w: () => (settings.wuSplit = !settings.wuSplit),
+    t: () => (settings.tent = !settings.tent),
     r: () => (settings.raster = next(RASTERS, settings.raster)),
     z: () => (settings.zoom = next(ZOOMS, settings.zoom)),
     f: () => (settings.smooth = !settings.smooth),
@@ -398,7 +397,7 @@ const measure = () => alone(async () => {
       device.queue.submit([encoder.finish()]);
       await device.queue.onSubmittedWorkDone();
     }
-  const fluence = await read(s.engine.outputBuffer, N * N * 16), exact = await read(s.exact, N * N * 16), scene = await read(s.engine.sceneBuffer, N * N * 16);
+  const fluence = await read(s.engine.fluence, N * N * 16), exact = await read(s.exact, N * N * 16), scene = await read(s.engine.scene, N * N * 16);
   const lum = (a: Float32Array, i: number) => 0.2126 * a[4 * i] + 0.7152 * a[4 * i + 1] + 0.0722 * a[4 * i + 2];
   let largest = 0;
   for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) largest = Math.max(largest, exact[4 * (x * N + y) + 3]);
@@ -406,7 +405,7 @@ const measure = () => alone(async () => {
   for (let x = x0; x < x1; x++)
     for (let y = y0; y < y1; y++) {
       const i = x * N + y, free = exact[4 * i + 3];
-      if (scene[4 * i + 3] > 0 && free >= 1e-4 * largest) errors.push((lum(fluence, i) - lum(exact, i)) / free);
+      if (scene[4 * i + 3] < 1 && free >= 1e-4 * largest) errors.push((lum(fluence, i) - lum(exact, i)) / free);
     }
   const abs = errors.map(Math.abs).sort((a, b) => a - b);
   return {
@@ -419,21 +418,22 @@ const measure = () => alone(async () => {
   };
 });
 
-/** GPU ms per frame with everything moving (frames encoded back to back, the median of rounds): the frame, the shown
- * solve's sweep alone, and its fill and solve alone */
+/** GPU ms per frame with everything moving (frames encoded back to back, the median of rounds): the frame, and the
+ * shown solve's sweep, fill and cascade alone */
 const timeFrames = (frames = 10, rounds = 7) => alone(async () => {
   await solveFrame(false);
-  const s = solverNow(), results: Record<string, number[]> = { frame: [], sweep: [], solve: [] };
+  const s = solverNow(), results: Record<string, number[]> = { frame: [], sweep: [], fill: [], solve: [] };
   const run = async (what: string) => {
     const encoder = device.createCommandEncoder();
     for (let f = 0; f < frames; f++) {
       const boxes = worldAt(time + f / 60);
       if (what === 'frame') encodeSolves(encoder, boxes);
-      else if (what === 'solve') s.engine.encodeAll(encoder);
+      else if (what === 'solve') s.engine.encode(encoder);
       else {
         s.sweep.setShapes(placed(boxes, domainFor(s.N), settings.raster), boxes.length);
         const pass = encoder.beginComputePass();
-        s.sweep.encode(pass);
+        if (what === 'sweep') s.sweep.encode(pass, false);
+        else s.sweep.encodeFill(pass);
         pass.end();
       }
     }
@@ -450,7 +450,7 @@ const timeFrames = (frames = 10, rounds = 7) => alone(async () => {
 /** solve this frame and read its fluence back */
 const solveHere = () => alone(async () => {
   const { s, domain } = await solveFrame(false);
-  return { N: s.N, domain, fluence: await read(s.engine.outputBuffer, s.N * s.N * 16) };
+  return { N: s.N, domain, fluence: await read(s.engine.fluence, s.N * s.N * 16) };
 });
 const drawHere = () => alone(() => solveFrame(true));
 

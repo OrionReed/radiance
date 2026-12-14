@@ -3,42 +3,143 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Radiance</title>
+    <title>Radiance cascades experiments</title>
     <style>
       :root {
         color-scheme: light dark;
-        font-family: system-ui, sans-serif;
+        font-family: 'Iowan Old Style', Charter, Georgia, serif;
+        font-size: 17px;
+        --x: 10vw;
+        --y: -12vh;
+        --paper-lit: #fffdf8;
+        --paper-dark: #efede9;
+        --ink-lit: #1f1d1b;
+        --ink-dark: #3a3733;
+        --dim: 0.7;
+        --rule: #00000014;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper-lit: #1d1c1b;
+          --paper-dark: #111111;
+          --ink-lit: #faf7f2;
+          --ink-dark: #b9b5ae;
+          --dim: 0.72;
+          --rule: #ffffff12;
+        }
+      }
+      html,
+      h1,
+      h2,
+      a,
+      li span,
+      p {
+        --lamp: radial-gradient(
+          circle at var(--x) var(--y),
+          var(--lit) 0 25vmax,
+          color-mix(in oklab, var(--lit) 67%, var(--dark)) 37.5vmax,
+          color-mix(in oklab, var(--lit) 50%, var(--dark)) 50vmax,
+          color-mix(in oklab, var(--lit) 33%, var(--dark)) 75vmax,
+          color-mix(in oklab, var(--lit) 25%, var(--dark)) 100vmax,
+          color-mix(in oklab, var(--lit) 17%, var(--dark)) 150vmax
+        );
+      }
+      html {
+        --lit: var(--paper-lit);
+        --dark: var(--paper-dark);
+        background: var(--lamp) fixed;
+        min-height: 100%;
+      }
+      h1,
+      h2,
+      a,
+      li span,
+      p {
+        --lit: var(--ink-lit);
+        --dark: var(--ink-dark);
+        background: var(--lamp) fixed;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
       }
       body {
-        max-width: 40rem;
-        margin: 3rem auto;
-        padding: 0 1rem;
-        line-height: 1.5;
+        margin: 3rem clamp(1.25rem, 6vw, 6rem);
+        line-height: 1.45;
+      }
+      h1 {
+        font-weight: 400;
+        font-size: 2.6rem;
+        letter-spacing: -0.01em;
+        margin: 0 0 0.25rem;
+      }
+      p {
+        margin: 0 0 1.75rem;
+        opacity: var(--dim);
+      }
+      main {
+        columns: 22rem;
+        column-gap: 4rem;
+        column-rule: 1px solid var(--rule);
+      }
+      section {
+        break-inside: avoid;
+        margin-bottom: 1.6rem;
+      }
+      h2 {
+        font-weight: 400;
+        font-style: italic;
+        font-size: 1.25rem;
+        margin: 0 0 0.5rem;
+      }
+      h2::first-letter {
+        text-transform: uppercase;
       }
       ul {
         list-style: none;
         padding: 0;
+        margin: 0;
       }
       li {
-        margin: 0.75rem 0;
+        margin: 0 0 0.55rem;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      a {
+        text-decoration: none;
+      }
+      a:hover {
+        color: var(--ink-lit);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.18em;
       }
       li span {
-        display: block;
-        opacity: 0.7;
-        font-size: 0.9em;
+        font-size: 0.92em;
+        opacity: var(--dim);
+      }
+      li span::before {
+        content: '  ·  ';
+        white-space: pre;
       }
     </style>
   </head>
   <body>
-    <h1>RC Experiments</h1>
-    <p>Experiments with radiance and such. Source on <a href="https://github.com/OrionReed/radiance">GitHub</a>.</p>
-    <h2>Demos</h2>
-    <ul>
-      <!-- pages -->
-    </ul>
-    <h2>Visualisations</h2>
-    <ul>
-      <!-- pages visualisations -->
-    </ul>
+    <h1>Radiance cascades experiments</h1>
+    <p>Source on <a href="https://github.com/OrionReed/radiance">GitHub</a>.</p>
+    <main>
+      <section>
+        <ul>
+          <!-- pages -->
+        </ul>
+      </section>
+      <section>
+        <h2>Visualisations</h2>
+        <ul>
+          <!-- pages visualisations -->
+        </ul>
+      </section>
+    </main>
   </body>
 </html>

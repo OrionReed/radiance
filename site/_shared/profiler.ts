@@ -242,7 +242,7 @@ function push<T>(list: T[], item: T) {
 }
 
 // A stand-in for a compute pass that runs each dispatch in a pass of its own, timed under the name set last (or the
-// pass's label). Covers what the pages use: setPipeline, setBindGroup, dispatchWorkgroups, end.
+// pass's label). Covers what the pages use: setPipeline, setBindGroup, dispatchWorkgroups(Indirect), end.
 class SplitPass {
   next: string;
   #profiler: Profiler;
@@ -262,11 +262,17 @@ class SplitPass {
     this.#groups.set(index, [group, offsets && [...offsets]]);
   }
   dispatchWorkgroups(x: number, y = 1, z = 1) {
+    this.#timed((pass) => pass.dispatchWorkgroups(x, y, z));
+  }
+  dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: number) {
+    this.#timed((pass) => pass.dispatchWorkgroupsIndirect(buffer, offset));
+  }
+  #timed(dispatch: (pass: GPUComputePassEncoder) => void) {
     const pass = this.#enc.beginComputePass({ timestampWrites: this.#profiler.timestampWrites(this.next) });
     if (this.#pipeline) pass.setPipeline(this.#pipeline);
     for (const [i, [g, o]] of this.#groups) if (o) pass.setBindGroup(i, g, o);
     else pass.setBindGroup(i, g);
-    pass.dispatchWorkgroups(x, y, z);
+    dispatch(pass);
     pass.end();
   }
   end() {}

@@ -42,7 +42,7 @@ function pageIndex(): Plugin {
         const pages = findPages();
         return html
           .replace(/<section>[\s\S]*?<\/section>/g, (block) => {
-            const section = block.match(/<!-- pages ([\w-]+) -->/)?.[1];
+            const section = block.match(/<!-- pages ([\w-]+) -->/)?.[1] ?? '';
             return pages.some((p) => p.section === section) ? block : '';
           })
           .replace(/<!-- pages(?: ([\w-]+))? -->/g, (_, section = '') => {

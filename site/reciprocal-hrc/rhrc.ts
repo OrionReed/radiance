@@ -44,8 +44,17 @@ export function coneTable(N: number, tent: boolean, samples = 1 << 20) {
 
 const RAY_FORMAT = /* wgsl */ `
 alias Word = vec2u;
-fn unpackWord(w: Word) -> vec4f { return vec4f(unpack2x16float(w.x), unpack2x16float(w.y)); }
-fn packWord(v: vec4f) -> Word { return vec2u(pack2x16float(v.xy), pack2x16float(v.zw)); }`;
+// Thin fog can round to T = 1 in f16. Store the smaller of T and 1 - T, using the sign bit to mark 1 - T.
+fn unpackWord(w: Word) -> vec4f {
+  let zw = unpack2x16float(w.y & 0x7fffffffu);
+  let t = select(zw.y, 1.0 - zw.y, (w.y & 0x80000000u) != 0u);
+  return vec4f(unpack2x16float(w.x), zw.x, t);
+}
+fn packWord(v: vec4f) -> Word {
+  let t = min(v.w, 1.0 - v.w);
+  let sign = select(0u, 0x80000000u, v.w > 0.5);
+  return vec2u(pack2x16float(v.xy), pack2x16float(vec2f(v.z, t)) | sign);
+}`;
 
 const adjointFormat = (write: boolean) => /* wgsl */ `
 @group(0) @binding(3) var<storage, read> adjointsIn: array<u32>;
